@@ -1,0 +1,54 @@
+services:
+
+  # ─── TimescaleDB ──────────────────────────────────────────────────────────
+  db:
+    image: timescale/timescaledb:latest-pg16
+    container_name: velo-timescaledb
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: velo_dev
+    # No host port needed — velo app connects via internal Docker network (db:5432)
+    # Uncomment to access DB from host tools like pgAdmin:
+    # ports:
+    #   - "5434:5432"
+    volumes:
+      - velo_db_data:/var/lib/postgresql/data
+      - ./priv/repo/sql/timescale.sql:/docker-entrypoint-initdb.d/01_timescale.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d velo_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # ─── Velo Backend + Dashboard (Phoenix) ────────────────────────────────────
+  velo:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: velo-app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MIX_ENV: dev
+      DATABASE_URL: ecto://postgres:postgres@db:5432/velo_dev
+      PHX_HOST: localhost
+      PHX_ORIGIN: "//localhost"
+      PORT: "4000"
+      # Must be at least 64 bytes for Plug's cookie session store.
+      SECRET_KEY_BASE: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    ports:
+      - "4000:4000"
+    volumes:
+      # Mount source for live code reloading
+      - .:/app
+      # Keep compiled deps inside the container (don't override with host)
+      - velo_build:/app/_build
+      - velo_deps:/app/deps
+
+volumes:
+  velo_db_data:
+  velo_build:
+  velo_deps:

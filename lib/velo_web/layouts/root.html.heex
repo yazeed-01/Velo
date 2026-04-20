@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="csrf-token" content={get_csrf_token()} />
+    <title>Velo Dashboard</title>
+    <script defer src="/deps/phoenix/phoenix.min.js"></script>
+    <script defer src="/deps/live_view/phoenix_live_view.min.js"></script>
+    <script defer>
+      window.addEventListener("DOMContentLoaded", () => {
+        const connect = (attemptsLeft = 40) => {
+          const Socket = window.Phoenix?.Socket || window.Socket;
+          const LiveSocket =
+            window.PhoenixLiveView?.LiveSocket ||
+            window.LiveView?.LiveSocket ||
+            window.LiveSocket;
+
+          if (!Socket || !LiveSocket) {
+            if (attemptsLeft <= 0) return;
+            setTimeout(() => connect(attemptsLeft - 1), 50);
+            return;
+          }
+
+          const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content");
+
+          const liveSocket = new LiveSocket("/live", Socket, {
+            params: { _csrf_token: csrfToken }
+          });
+
+          liveSocket.connect();
+          window.liveSocket = liveSocket;
+        };
+
+        connect();
+      });
+    </script>
+  </head>
+  <body>
+    <%= @inner_content %>
+  </body>
+</html>

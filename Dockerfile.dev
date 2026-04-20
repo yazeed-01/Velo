@@ -1,0 +1,43 @@
+# Development Dockerfile — runs mix phx.server directly (no release build)
+# Fast iteration: just docker compose up
+
+FROM hexpm/elixir:1.19.2-erlang-27.2-alpine-3.22.4
+
+RUN apk add --no-cache build-base git ca-certificates inotify-tools postgresql-client
+
+WORKDIR /app
+
+ENV MIX_ENV=dev
+
+# Install Hex + Rebar inside the image
+RUN mix local.hex --force && mix local.rebar --force
+
+# Copy dependency files first — Docker layer caching:
+# deps only re-fetched when mix.exs / mix.lock change
+COPY mix.exs mix.lock* ./
+RUN mix deps.get && mix deps.compile
+
+# Copy the rest of the source
+COPY . .
+
+# Compile the app
+RUN mix compile
+
+EXPOSE 4000
+
+# Entrypoint: wait for DB, run migrations, then start server
+CMD ["/bin/sh", "-c", "\
+  echo 'Fetching dependencies...' && \
+  mix deps.get && \
+  mix deps.compile && \
+  echo 'Waiting for database...' && \
+  until pg_isready -h db -U postgres -d velo_dev -q; do \
+    echo 'DB not ready yet, retrying in 2s...'; \
+    sleep 2; \
+  done && \
+  echo 'DB is ready. Running migrations...' && \
+  mix ecto.create --quiet 2>/dev/null; \
+  mix ecto.migrate && \
+  echo 'Starting Phoenix server...' && \
+  exec mix phx.server \
+"]
